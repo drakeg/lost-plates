@@ -69,7 +69,7 @@ form button{background:var(--mus);color:#fff;border:0;border-radius:999px;paddin
 #msg{min-height:1.5em;font-weight:600}
 @media(max-width:820px){.join .w{grid-template-columns:minmax(0,1fr)}}
 footer{background:var(--red);color:#fff;padding:22px 0;font-size:14px}
-.nav a.l{background:none;padding:10px 8px;font-weight:600}
+nav a.l{background:none;padding:10px 8px;font-weight:600}
 .navr{display:flex;gap:6px;align-items:center}
 .btn2{display:inline-block;border:2px solid #fff;color:#fff;font-weight:700;padding:12px 20px;border-radius:999px;text-decoration:none;margin:8px 0 0 8px}
 main{padding:40px 0 64px}
@@ -162,7 +162,7 @@ async function dish(id){
   const d=await api("?id="+id),m=missed().includes(d.id);
   const col=(k,t)=>`<div><h2>${t}</h2>${d[k]?`<p class="rec">${esc(d[k])}</p>`:`<p class="sm">No ${k==="original"?"original recipe":"lighter version"} yet. Know how to make it?</p><form data-k="${k}"><textarea required placeholder="Ingredients, then steps"></textarea><p><button class="cta" type="submit" style="border:0;cursor:pointer">Add ${k==="original"?"the original":"a lighter version"}</button></p><div role="status"></div></form>`}</div>`;
   app.innerHTML=`<div class="dish"><a class="back" href="#/">← All dishes</a><h1>${esc(d.name)}</h1><p class="meta">${esc(where(d))}${d.years?" · "+esc(d.years):""}${d.verified?" · Verified":""}</p>${d.memory?`<blockquote>${esc(d.memory)}</blockquote>`:""}<button id="miss" class="cta" style="border:0;cursor:pointer" ${m?"disabled":""}>${m?"You miss this":"I miss this too"} (<span id="mc">${d.misses}</span>)</button><div class="two">${col("original","Original")}${col("lighter","Lighter version")}</div></div>`;
-  $("#miss").onclick=async e=>{e.target.disabled=true;try{const r=await api("",{action:"miss",id:d.id});$("#mc").textContent=r.misses;e.target.firstChild.textContent="You miss this ";try{localStorage.lpMissed=JSON.stringify([...missed(),d.id])}catch{}}catch(err){e.target.disabled=false;alertMsg(err)}};
+  $("#miss").onclick=async e=>{e.target.disabled=true;try{const r=await api("",{action:"miss",id:d.id});$("#mc").textContent=r.misses;e.target.firstChild.textContent="You miss this (";try{localStorage.lpMissed=JSON.stringify([...missed(),d.id])}catch{}}catch(err){e.target.disabled=false;alertMsg(err)}};
   app.querySelectorAll("form[data-k]").forEach(f=>f.onsubmit=async e=>{e.preventDefault();const s=f.querySelector("[role=status]");s.textContent="Saving…";try{await api("",{action:"recipe",id:d.id,kind:f.dataset.k,text:f.querySelector("textarea").value});dish(d.id)}catch(err){s.textContent=err.message}});
  }catch(e){app.innerHTML=`<a class="back" href="#/">← All dishes</a><div class="empty">${esc(e.message)}</div>`}
 }
