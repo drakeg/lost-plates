@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Lost Plates admin</title>
+<style>
+:root{color-scheme:light dark;--mus:#e63946;--line:light-dark(#ddd,#3a302c);--soft:light-dark(#666,#b9aca4)}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:light-dark(#fff,#16110f);color:light-dark(#1a1412,#f6efe9)}
+.w{max-width:1000px;margin:0 auto;padding:20px}
+h1{margin:0 0 .5em;font-size:28px}
+input,textarea,button,select{font:inherit}
+input,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;box-sizing:border-box}
+textarea{min-height:90px}
+label{display:block;margin:0 0 10px;font-weight:600;font-size:14px}
+button{padding:8px 14px;border:0;border-radius:6px;background:#1f1f1f;color:#fff;cursor:pointer}
+button.red{background:var(--mus)}button.ghost{background:transparent;color:inherit;border:1px solid var(--line)}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px;margin:0 0 12px}
+.meta{font-size:13px;color:var(--soft)}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);margin-right:4px}
+.tag.r{background:var(--mus);color:#fff;border-color:var(--mus)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+form.auth{max-width:380px}
+:focus-visible{outline:3px solid var(--mus);outline-offset:2px}
+</style>
+</head>
+<body><div class="w" id="app"><p>Loading…</p></div>
+<script>
+const $=s=>document.querySelector(s),app=$("#app");
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const api=async(q,body)=>{const r=await fetch("/api/admin"+(q||""),body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Something went wrong");return j};
+let filter="reported",all=[];
+
+function auth(setup){
+ app.innerHTML=`<h1>${setup?"Create the admin account":"Admin sign in"}</h1>${setup?"<p>No admin exists yet. The first account created here becomes the admin.</p>":""}
+ <form class="auth" id="f"><label>Email<input name="email" type="email" required autocomplete="email"></label>
+ <label>Password${setup?" (10+ characters)":""}<input name="password" type="password" required minlength="${setup?10:1}" autocomplete="${setup?"new-password":"current-password"}"></label>
+ <button>${setup?"Create admin":"Sign in"}</button><p id="m" role="status"></p></form>`;
+ $("#f").onsubmit=async e=>{e.preventDefault();try{await api("",{action:setup?"setup":"login",...Object.fromEntries(new FormData(e.target))});start()}catch(err){$("#m").textContent=err.message}};
+}
+async function start(){
+ try{const r=await api("?filter="+filter);if(!r.signedIn)return auth(r.setup);all=r.dishes;list(r.email)}catch(e){app.innerHTML=`<p>${esc(e.message)}</p>`}
+}
+function list(email){
+ const tabs=[["reported","Reported"],["hidden","Hidden"],["all","All"]];
+ app.innerHTML=`<div class="bar" style="justify-content:space-between"><h1 style="margin:0">Lost Plates admin</h1><span class="meta">${esc(email)} <button class="ghost" id="out">Sign out</button></span></div>
+ <div class="bar">${tabs.map(([k,t])=>`<button class="${k===filter?"":"ghost"}" data-f="${k}">${t}</button>`).join("")}<a href="/" class="meta">View site</a></div>
+ <div id="l">${all.length?all.map(card).join(""):`<p class="meta">Nothing here.</p>`}</div>`;
+ $("#out").onclick=async()=>{await api("",{action:"logout"});start()};
+ app.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{filter=b.dataset.f;start()});
+ app.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>act(b.dataset.a,+b.closest(".card").dataset.id));
+}
+const card=d=>`<div class="card" data-id="${d.id}"><strong>${esc(d.name)}</strong> · ${esc(d.restaurant)}
+ <div class="meta">${esc([d.town,d.state].filter(Boolean).join(", "))} · #${d.id} · ${new Date(d.created_at).toLocaleDateString()} · ${d.misses} miss${d.misses==1?"":"es"}${d.email?" · "+esc(d.email):""}</div>
+ <div>${d.hidden?'<span class="tag r">Hidden</span>':""}${d.reports?`<span class="tag r">${d.reports} report${d.reports==1?"":"s"}</span>`:""}${d.verified?'<span class="tag">Verified</span>':""}${d.original?'<span class="tag">Original</span>':""}${d.lighter?'<span class="tag">Lighter</span>':""}</div>
+ ${d.memory?`<p>${esc(d.memory)}</p>`:""}
+ <div class="bar"><button class="ghost" data-a="verify">${d.verified?"Unverify":"Verify"}</button><button class="ghost" data-a="hide">${d.hidden?"Unhide":"Hide"}</button><button class="ghost" data-a="edit">Edit</button><button class="red" data-a="delete">Delete</button><a class="meta" href="/#/dish/${d.id}" target="_blank">Open</a></div></div>`;
+async function act(a,id){
+ const d=all.find(x=>x.id===id);
+ try{
+  if(a==="verify")await api("",{action:"set",id,verified:!d.verified});
+  if(a==="hide")await api("",{action:"set",id,hidden:!d.hidden});
+  if(a==="delete"){if(!confirm(`Delete "${d.name}" permanently?`))return;await api("",{action:"delete",id})}
+  if(a==="edit")return edit(d);
+  start();
+ }catch(e){alert(e.message)}
+}
+function edit(d){
+ const c=app.querySelector(`.card[data-id="${d.id}"]`),i=(n,l,m)=>`<label>${l}<input name="${n}" maxlength="${m}" value="${esc(d[n])}"></label>`,t=(n,l,m)=>`<label>${l}<textarea name="${n}" maxlength="${m}">${esc(d[n])}</textarea></label>`;
+ c.innerHTML=`<form id="ef">${i("name","Dish",120)}${i("restaurant","Restaurant",120)}<div class="row">${i("town","Town",80)}${i("state","State",40)}${i("years","Years",40)}</div>${t("memory","Memory",2000)}${t("original","Original recipe",8000)}${t("lighter","Lighter version",8000)}
+ <div class="bar"><button>Save</button><button type="button" class="ghost" id="cx">Cancel</button><span id="m" role="status"></span></div></form>`;
+ $("#cx").onclick=start;
+ $("#ef").onsubmit=async e=>{e.preventDefault();try{await api("",{action:"edit",id:d.id,...Object.fromEntries(new FormData(e.target))});start()}catch(err){$("#m").textContent=err.message}};
+}
+start();
+</script>
+</body>
+</html>
