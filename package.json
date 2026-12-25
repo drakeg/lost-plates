@@ -1,1 +1,1 @@
-{ "name": "lost-plates", "private": true, "type": "module", "dependencies": { "@neondatabase/serverless": "^1.0.0" } }
+{ "name": "lost-plates", "private": true, "type": "module", "dependencies": { "@neondatabase/serverless": "^1.0.0", "@vercel/og": "^1.4.0" } }

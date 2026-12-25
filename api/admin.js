@@ -28,6 +28,10 @@ export default async function handler(req, res) {
 
     if (req.method === 'GET') {
       if (!me) return res.json({ setup: n === 0, signedIn: false });
+      if (req.query.stats) {
+        const rows = await sql`select name, sum(n)::int total, coalesce(sum(n) filter (where day > current_date - 7), 0)::int week from stats group by name`;
+        return res.json({ stats: rows });
+      }
       const filter = req.query.filter;
       const rows = filter === 'hidden'
         ? await sql`select * from dishes where hidden order by created_at desc limit 200`

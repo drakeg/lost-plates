@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/dish/:id", "destination": "/api/page?id=:id" },
+    { "source": "/sitemap.xml", "destination": "/api/sitemap" }
+  ],
+  "functions": { "api/page.js": { "includeFiles": "index.html" } }
+}
