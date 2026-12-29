@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { db, T } from '../lib/db.js';
+import { db, T, dishId } from '../lib/db.js';
+import { allow, tooMany } from '../lib/limit.js';
 
 const hash = (p) => { const salt = randomBytes(16).toString('hex'); return `${salt}:${scryptSync(p, salt, 64).toString('hex')}`; };
 const check = (p, stored) => {
@@ -32,13 +33,21 @@ export default async function handler(req, res) {
         const rows = await sql`select name, sum(n)::int total, coalesce(sum(n) filter (where day > current_date - 7), 0)::int week from stats group by name`;
         return res.json({ stats: rows });
       }
-      const filter = req.query.filter;
-      const rows = filter === 'hidden'
-        ? await sql`select * from dishes where hidden order by created_at desc limit 200`
-        : filter === 'reported'
-          ? await sql`select * from dishes where reports > 0 order by reports desc, created_at desc limit 200`
-          : await sql`select * from dishes order by created_at desc limit 200`;
-      return res.json({ signedIn: true, email: me.email, dishes: rows });
+      if (req.query.photo) {
+        const [p] = await sql`select encode(data, 'base64') b from photos where dish_id = ${dishId(req.query.photo)}`;
+        if (!p) return res.status(404).json({ error: 'Not found' });
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.send(Buffer.from(p.b, 'base64'));
+      }
+      const filter = ['hidden', 'reported', 'photos'].includes(req.query.filter) ? req.query.filter : 'all';
+      const rows = await sql`select d.id, name, restaurant, town, state, years, memory, original, lighter, misses, verified, hidden, reports, email, d.created_at, p.approved photo
+        from dishes d left join photos p on p.dish_id = d.id
+        where ${filter} = 'all' or (${filter} = 'hidden' and hidden) or (${filter} = 'reported' and reports > 0) or (${filter} = 'photos' and p.approved is false)
+        order by case when ${filter} = 'reported' then reports else 0 end desc, d.created_at desc limit 200`;
+      const [{ waiting }] = await sql`select count(*)::int waiting from photos where not approved`;
+      return res.json({ signedIn: true, email: me.email, dishes: rows, waiting });
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'GET or POST' });
     const b = req.body || {};
@@ -55,6 +64,7 @@ export default async function handler(req, res) {
       return res.json({ ok: true });
     }
     if (b.action === 'login') {
+      if (!(await allow(sql, req, 'login'))) return tooMany(res);
       const email = T(b.email, 200)?.toLowerCase();
       const [a] = email ? await sql`select id, pass from admins where email = ${email}` : [];
       if (!a || typeof b.password !== 'string' || !check(b.password, a.pass)) return res.status(401).json({ error: 'Wrong email or password' });
@@ -80,6 +90,11 @@ export default async function handler(req, res) {
       if (!name || !restaurant) return res.status(400).json({ error: 'Dish and restaurant are required' });
       await sql`update dishes set name=${name}, restaurant=${restaurant}, town=${T(b.town, 80)}, state=${T(b.state, 40)}, years=${T(b.years, 40)},
         memory=${T(b.memory, 2000)}, original=${T(b.original, 8000)}, lighter=${T(b.lighter, 8000)} where id = ${id}`;
+      return res.json({ ok: true });
+    }
+    if (b.action === 'photo') {
+      if (b.approve) await sql`update photos set approved = true where dish_id = ${id}`;
+      else await sql`delete from photos where dish_id = ${id}`;
       return res.json({ ok: true });
     }
     if (b.action === 'delete') {

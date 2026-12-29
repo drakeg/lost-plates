@@ -1,6 +1,9 @@
 # Releases
 
-## 0.3.0 (unreleased)
+## 0.4.0 (unreleased)
+Rate limits, recipe emails, dish photos, automated tests.
+
+## 0.3.0 (Dec 2026)
 Starter dishes, shareable dish pages with preview images, analytics.
 
 ## 0.2.0 (Dec 2026)

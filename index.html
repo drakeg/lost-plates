@@ -113,6 +113,8 @@ textarea{font:inherit;font-size:16px;padding:12px 14px;border:2px solid var(--li
 .hp{position:absolute;left:-9999px}
 .back{display:inline-block;margin-bottom:12px;font-weight:600}
 @media(max-width:700px){.two,.row{grid-template-columns:minmax(0,1fr)}}
+.photo{display:block;width:100%;max-width:720px;max-height:480px;object-fit:cover;border-radius:16px;margin:0 0 20px}
+input[type=file]{width:100%}
 .btn3{font:inherit;font-weight:700;font-size:16px;background:none;color:var(--ink);border:2px solid var(--line);border-radius:999px;padding:12px 20px;min-height:48px;cursor:pointer}
 .btn3:hover{border-color:var(--mus)}
 </style>
@@ -151,6 +153,17 @@ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const bars=[["Calories",1240,640,1300],["Fat (g)",78,24,80],["Sodium (mg)",2350,1100,2400],["Protein (g)",52,54,60]];
 $("#bars").innerHTML=bars.map(([l,a,b,m])=>`<div class="bar"><span>${l}</span><i><b style="width:${a/m*100}%"></b><u style="width:${b/m*100}%"></u></i></div>`).join("");
 const api=async(q,body)=>{const r=await fetch("/api/dishes"+(q||""),body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Something went wrong");return j};
+// Shrinks a photo in the browser. Redrawing it also drops its location data.
+async function sendPhoto(id,file){
+ let img;try{img=await createImageBitmap(file)}catch{throw new Error("That file isn't a photo we can read. Try a JPG or PNG.")}
+ const k=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement("canvas");
+ c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
+ const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+ let data;for(const q of [.82,.65,.45]){data=c.toDataURL("image/jpeg",q).split(",")[1];if(data.length<800000)break}
+ const r=await fetch("/api/photo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,data})});
+ if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||"The photo didn't upload");
+}
+const FILE='type="file" accept="image/jpeg,image/png,image/webp"';
 const where=d=>[d.restaurant,[d.town,d.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
 const missed=()=>{try{return JSON.parse(localStorage.lpMissed||"[]")}catch{return[]}};
 const rep=()=>{try{return JSON.parse(localStorage.lpReported||"[]")}catch{return[]}};
@@ -176,8 +189,9 @@ async function dish(id){
  try{
   const d=await api("?id="+id),m=missed().includes(d.id);
   const col=(k,t)=>`<div><h2>${t}</h2>${d[k]?`<p class="rec">${esc(d[k])}</p>`:`<p class="sm">No ${k==="original"?"original recipe":"lighter version"} yet. Know how to make it?</p><form data-k="${k}"><textarea required placeholder="Ingredients, then steps"></textarea><p><button class="cta" type="submit" style="border:0;cursor:pointer">Add ${k==="original"?"the original":"a lighter version"}</button></p><div role="status"></div></form>`}</div>`;
-  app.innerHTML=`<div class="dish"><a class="back" href="/">← All dishes</a><h1>${esc(d.name)}</h1><p class="meta">${esc(where(d))}${d.years?" · "+esc(d.years):""}${d.verified?" · Verified":""}</p>${d.memory?`<blockquote>${d.seeded?"<strong>About this dish</strong><br>":""}${esc(d.memory)}</blockquote>`:""}<button id="miss" class="cta" style="border:0;cursor:pointer" ${m?"disabled":""}>${m?"You miss this":"I miss this too"} (<span id="mc">${d.misses}</span>)</button> <button id="share" class="btn3">Share this dish</button> <span id="shmsg" role="status" class="sm"></span><div class="two">${col("original","Original")}${col("lighter","Lighter version")}</div><p class="sm"><button id="rep" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:13px" ${rep().includes(d.id)?"disabled":""}>${rep().includes(d.id)?"Reported. Thanks, we'll take a look.":"Report spam or a problem"}</button></p></div>`;
+  app.innerHTML=`<div class="dish"><a class="back" href="/">← All dishes</a><h1>${esc(d.name)}</h1><p class="meta">${esc(where(d))}${d.years?" · "+esc(d.years):""}${d.verified?" · Verified":""}</p>${d.photo?`<img class="photo" src="/api/photo?id=${d.id}&v=${d.photo}" alt="${esc(d.name)} from ${esc(d.restaurant)}">`:""}${d.memory?`<blockquote>${d.seeded?"<strong>About this dish</strong><br>":""}${esc(d.memory)}</blockquote>`:""}<button id="miss" class="cta" style="border:0;cursor:pointer" ${m?"disabled":""}>${m?"You miss this":"I miss this too"} (<span id="mc">${d.misses}</span>)</button> <button id="share" class="btn3">Share this dish</button> <span id="shmsg" role="status" class="sm"></span><div class="two">${col("original","Original")}${col("lighter","Lighter version")}</div>${d.photo?"":d.photo_waiting?`<p class="sm">A photo is waiting for a quick review.</p>`:`<form id="pf" style="margin-top:18px"><label>Have a photo of this dish?<input name="photo" ${FILE} required></label><p class="sm" style="margin:0">Only share a photo you took or may use. We check it before it shows.</p><button type="submit">Add photo</button><div role="status"></div></form>`}<p class="sm"><button id="rep" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:13px" ${rep().includes(d.id)?"disabled":""}>${rep().includes(d.id)?"Reported. Thanks, we'll take a look.":"Report spam or a problem"}</button></p></div>`;
   document.title=`${d.name} from ${d.restaurant} | Lost Plates`;
+  const pf=$("#pf");if(pf)pf.onsubmit=async e=>{e.preventDefault();const s=pf.querySelector("[role=status]"),b=pf.querySelector("button");b.disabled=true;s.textContent="Uploading…";try{await sendPhoto(d.id,pf.photo.files[0]);dish(d.id)}catch(err){s.textContent=err.message;b.disabled=false}};
   $("#share").onclick=()=>share(d);
   $("#rep").onclick=async e=>{if(!confirm("Report this dish for review?"))return;e.target.disabled=true;try{await api("",{action:"report",id:d.id});e.target.textContent="Reported. Thanks, we'll take a look.";try{localStorage.lpReported=JSON.stringify([...rep(),d.id])}catch{}}catch(err){e.target.disabled=false;alertMsg(err)}};
   $("#miss").onclick=async e=>{e.target.disabled=true;try{const r=await api("",{action:"miss",id:d.id});$("#mc").textContent=r.misses;e.target.firstChild.textContent="You miss this (";try{localStorage.lpMissed=JSON.stringify([...missed(),d.id])}catch{}}catch(err){e.target.disabled=false;alertMsg(err)}};
@@ -204,10 +218,13 @@ function add(){
  <label>Your memory of it<textarea name="memory" maxlength="2000" style="min-height:100px" placeholder="What made it special?"></textarea></label>
  <label>Original recipe (if you know it)<textarea name="original" maxlength="8000" placeholder="Ingredients, then steps"></textarea></label>
  <label>Lighter version (optional)<textarea name="lighter" maxlength="8000" placeholder="Your lighter take on it"></textarea></label>
- <label>Your email (optional, never shown)<input name="email" type="email" maxlength="200" autocomplete="email"></label>
+ <label>Photo (optional)<input name="photo" ${FILE}></label><p class="sm" style="margin:-8px 0 0">Only share a photo you took or may use. We check it before it shows.</p>
+ <label>Your email (optional, never shown)<input name="email" type="email" maxlength="200" autocomplete="email"></label><p class="sm" style="margin:-8px 0 0">Used only to tell you when someone adds a recipe to this dish.</p>
  <button type="submit">Add dish</button><div id="msg" role="status"></div></form>`;
  const f=$("#af");f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");b.disabled=true;$("#msg").textContent="Saving…";
-  try{const r=await api("",{action:"create",...Object.fromEntries(new FormData(f))});location.href="/dish/"+r.id}catch(err){$("#msg").textContent=err.message;b.disabled=false}};
+  try{const {photo,...v}=Object.fromEntries(new FormData(f)),r=await api("",{action:"create",...v});
+   if(photo&&photo.size){$("#msg").textContent="Uploading the photo…";try{await sendPhoto(r.id,photo)}catch(err){$("#msg").innerHTML=`Your dish is saved, but the photo isn't: ${esc(err.message)} <a href="/dish/${r.id}">Open your dish</a> to try again.`;return}}
+   location.href="/dish/"+r.id}catch(err){$("#msg").textContent=err.message;b.disabled=false}};
 }
 function route(){
  const h=location.hash,old=h.match(/^#\/dish\/(\d+)/),m=location.pathname.match(/^\/dish\/(\d+)/);

@@ -1,5 +1,11 @@
 # Sprints
 
+## Sprint 4: Limits, emails, photos (Dec 2026)
+- Per-IP rate limits on adding dishes, recipes, photos, misses, reports and admin sign-in; one visitor's repeat reports of a dish count once a day, so nobody can hide a dish alone
+- Submitters get an email when a recipe is added to their dish, with a one-click stop link (needs `SMTP_USER` and `SMTP_PASS`)
+- One photo per dish, shrunk in the browser, stripped of metadata, shown after admin approval, used on the page and in the share image
+- Test suite and local dev server on in-memory Postgres; GitHub Actions runs the tests on each PR
+
 ## Sprint 3: Seeds, sharing, analytics (Dec 2026)
 - 14 starter dishes from documented closed restaurants, 8 with an untested lighter idea; seeded once, start at 0 misses
 - `/dish/:id` pages rendered on the server with title, Open Graph and Twitter tags; old `#/dish/:id` links redirect

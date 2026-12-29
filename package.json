@@ -1,1 +1,8 @@
-{ "name": "lost-plates", "private": true, "type": "module", "dependencies": { "@neondatabase/serverless": "^1.0.0", "@vercel/og": "^1.4.0" } }
+{
+  "name": "lost-plates",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node test/harness.js", "test": "node --test test/*.test.js" },
+  "dependencies": { "@neondatabase/serverless": "^1.0.0", "@vercel/og": "^1.4.0", "nodemailer": "^11.4.1" },
+  "devDependencies": { "@electric-sql/pglite": "^0.6.4" }
+}
