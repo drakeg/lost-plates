@@ -115,6 +115,19 @@ textarea{font:inherit;font-size:16px;padding:12px 14px;border:2px solid var(--li
 @media(max-width:700px){.two,.row{grid-template-columns:minmax(0,1fr)}}
 .photo{display:block;width:100%;max-width:720px;max-height:480px;object-fit:cover;border-radius:16px;margin:0 0 20px}
 input[type=file]{width:100%}
+.card{overflow:hidden}
+.card img{display:block;width:calc(100% + 32px);height:auto;margin:-16px -16px 14px;aspect-ratio:7/4;object-fit:cover;background:var(--band)}
+.two>div{overflow-wrap:anywhere}
+.nut{border-top:2px dashed var(--line);margin:16px 0 0;padding-top:12px}
+.nut dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0}
+.nut dt{font-size:13px;color:var(--soft)}.nut dd{margin:0;font-weight:700;font-size:18px}
+.nut p{margin:4px 0}
+@media(max-width:420px){.nut dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cmpn{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:18px;margin-top:18px}
+.cmpn .bar{grid-template-columns:7em minmax(0,1fr) 8.5em}.cmpn .bar em{font-style:normal;font-weight:600;text-align:right}
+@media(max-width:520px){.cmpn .bar{grid-template-columns:minmax(0,1fr) auto}.cmpn .bar i{grid-row:2;grid-column:1/-1}}
+details.sug{margin-top:14px}details.sug summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;text-decoration:underline}
+details.sug form{margin-top:8px}
 .btn3{font:inherit;font-weight:700;font-size:16px;background:none;color:var(--ink);border:2px solid var(--line);border-radius:999px;padding:12px 20px;min-height:48px;cursor:pointer}
 .btn3:hover{border-color:var(--mus)}
 </style>
@@ -133,7 +146,7 @@ input[type=file]{width:100%}
   <div class="vs"><div><strong>Original</strong><span>1,240</span> cal</div><div><strong>Lighter</strong><span>640</span> cal</div></div>
   <div id="bars"></div>
   <div class="key"><span>Original</span><span>Lighter</span></div>
-  <p class="sm">Illustration only. Nutrition comparisons are coming soon.</p>
+  <p class="sm">Illustration only. Real dish pages show estimates worked out from their own recipes.</p>
  </div>
 </div></section>
 <main><div class="w" id="app"><!--app--></div></main>
@@ -163,8 +176,22 @@ async function sendPhoto(id,file){
  const r=await fetch("/api/photo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,data})});
  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||"The photo didn't upload");
 }
+const REC="Serves 4&#10;&#10;1 lb ground beef&#10;1/2 cup milk&#10;&#10;1. First step";
 const FILE='type="file" accept="image/jpeg,image/png,image/webp"';
 const where=d=>[d.restaurant,[d.town,d.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+const NUT=[["Calories","cal",""],["Fat","fat"," g"],["Sodium","sodium"," mg"],["Protein","protein"," g"]];
+const nval=(n,k,u)=>n[k].toLocaleString("en-US")+u;
+// What the estimate leaves out, so nobody reads it as exact.
+const gaps=n=>(n.frying?"Frying oil isn't counted, so the real calories and fat are higher. ":"")+(n.skipped.length?"Not counted: "+n.skipped.join(", ")+".":"");
+function nut(n){
+ if(!n)return"";
+ if(!n.ok)return `<div class="nut"><p class="sm">No nutrition estimate: ${n.why==="servings"?"the recipe doesn't say how many it serves":n.why==="unknown"?`we couldn't measure "${esc(n.item)}"`:n.why==="few"?"it needs at least two ingredients with amounts, one per line":"the amounts don't look right for that many servings"}.</p></div>`;
+ return `<div class="nut"><strong>Estimated per serving</strong><dl>${NUT.map(([t,k,u])=>`<div><dt>${t}</dt><dd>${nval(n,k,u)}</dd></div>`).join("")}</dl><p class="sm">${gaps(n)?esc(gaps(n))+" ":""}Serves ${n.servings}. A rough estimate from the ingredient list and USDA averages, so don't use it for a medical diet.</p></div>`;
+}
+function compare(o,l){
+ if(!o?.ok||!l?.ok)return"";
+ return `<div class="cmpn"><h2 style="font-size:24px">Original vs lighter</h2><p class="sm" style="margin:0 0 8px">Estimated, for one serving of each</p>${NUT.map(([t,k,u])=>{const m=Math.max(o[k],l[k],1);return `<div class="bar"><span>${t}</span><i aria-hidden="true"><b style="width:${o[k]/m*100}%"></b><u style="width:${l[k]/m*100}%"></u></i><em>${nval(o,k,"")} → ${nval(l,k,u)}</em></div>`}).join("")}<div class="key"><span>Original</span><span>Lighter</span></div>${o.frying||l.frying?`<p class="sm">Frying oil isn't counted${o.frying&&l.frying?"":o.frying?" for the original":" for the lighter version"}, so the real calories and fat are higher.</p>`:""}</div>`;
+}
 const missed=()=>{try{return JSON.parse(localStorage.lpMissed||"[]")}catch{return[]}};
 const rep=()=>{try{return JSON.parse(localStorage.lpReported||"[]")}catch{return[]}};
 let sort="missed",q="",timer;
@@ -180,7 +207,7 @@ async function load(){
  const res=$("#res");if(!res)return;
  try{
   const rows=await api(`?sort=${sort}&q=${encodeURIComponent(q)}`);
-  res.innerHTML=rows.length?rows.map(d=>`<a class="card" href="/dish/${d.id}"><h3>${esc(d.name)}</h3><p>${esc(where(d))}</p><div class="tags">${d.verified?'<span class="tag r">Verified</span>':""}${d.has_o?'<span class="tag">Original recipe</span>':'<span class="tag">Recipe needed</span>'}${d.has_l?'<span class="tag">Lighter version</span>':""}</div><div class="miss">${d.misses} ${d.misses==1?"person misses":"people miss"} this</div></a>`).join(""):`<div class="empty">${q?"No dishes match that search.":"No dishes yet."} <a href="/#/add">Add the first one</a>.</div>`;
+  res.innerHTML=rows.length?rows.map(d=>`<a class="card" href="/dish/${d.id}">${d.photo?`<img src="/api/photo?id=${d.id}&s=card&v=${d.photo}" alt="" loading="lazy" width="560" height="320">`:""}<h3>${esc(d.name)}</h3><p>${esc(where(d))}</p><div class="tags">${d.verified?'<span class="tag r">Verified</span>':""}${d.has_o?'<span class="tag">Original recipe</span>':'<span class="tag">Recipe needed</span>'}${d.has_l?'<span class="tag">Lighter version</span>':""}</div><div class="miss">${d.misses} ${d.misses==1?"person misses":"people miss"} this</div></a>`).join(""):`<div class="empty">${q?"No dishes match that search.":"No dishes yet."} <a href="/#/add">Add the first one</a>.</div>`;
  }catch(e){res.innerHTML=`<div class="empty">${esc(e.message)}</div>`}
 }
 async function dish(id){
@@ -188,13 +215,14 @@ async function dish(id){
  if(!app.querySelector(".dish"))app.innerHTML="<p>Loading…</p>";
  try{
   const d=await api("?id="+id),m=missed().includes(d.id);
-  const col=(k,t)=>`<div><h2>${t}</h2>${d[k]?`<p class="rec">${esc(d[k])}</p>`:`<p class="sm">No ${k==="original"?"original recipe":"lighter version"} yet. Know how to make it?</p><form data-k="${k}"><textarea required placeholder="Ingredients, then steps"></textarea><p><button class="cta" type="submit" style="border:0;cursor:pointer">Add ${k==="original"?"the original":"a lighter version"}</button></p><div role="status"></div></form>`}</div>`;
-  app.innerHTML=`<div class="dish"><a class="back" href="/">← All dishes</a><h1>${esc(d.name)}</h1><p class="meta">${esc(where(d))}${d.years?" · "+esc(d.years):""}${d.verified?" · Verified":""}</p>${d.photo?`<img class="photo" src="/api/photo?id=${d.id}&v=${d.photo}" alt="${esc(d.name)} from ${esc(d.restaurant)}">`:""}${d.memory?`<blockquote>${d.seeded?"<strong>About this dish</strong><br>":""}${esc(d.memory)}</blockquote>`:""}<button id="miss" class="cta" style="border:0;cursor:pointer" ${m?"disabled":""}>${m?"You miss this":"I miss this too"} (<span id="mc">${d.misses}</span>)</button> <button id="share" class="btn3">Share this dish</button> <span id="shmsg" role="status" class="sm"></span><div class="two">${col("original","Original")}${col("lighter","Lighter version")}</div>${d.photo?"":d.photo_waiting?`<p class="sm">A photo is waiting for a quick review.</p>`:`<form id="pf" style="margin-top:18px"><label>Have a photo of this dish?<input name="photo" ${FILE} required></label><p class="sm" style="margin:0">Only share a photo you took or may use. We check it before it shows.</p><button type="submit">Add photo</button><div role="status"></div></form>`}<p class="sm"><button id="rep" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:13px" ${rep().includes(d.id)?"disabled":""}>${rep().includes(d.id)?"Reported. Thanks, we'll take a look.":"Report spam or a problem"}</button></p></div>`;
+  const col=(k,t)=>`<div><h2>${t}</h2>${d[k]?`<p class="rec">${esc(d[k])}</p>${nut(d.nutrition?.[k])}<details class="sug"><summary>Know a better version? Suggest it</summary><form data-s="${k}"><label>Your recipe<textarea name="text" required maxlength="8000" placeholder="${REC}"></textarea></label><label>What's better about it? (optional)<input name="why" maxlength="500" placeholder="e.g. I cooked there for six years"></label><p class="sm" style="margin:0">We compare it with this one before anything changes.</p><button type="submit">Send suggestion</button><div role="status"></div></form></details>`:`<p class="sm">No ${k==="original"?"original recipe":"lighter version"} yet. Know how to make it?</p><form data-k="${k}"><textarea required maxlength="8000" placeholder="${REC}"></textarea><p><button class="cta" type="submit" style="border:0;cursor:pointer">Add ${k==="original"?"the original":"a lighter version"}</button></p><div role="status"></div></form>`}</div>`;
+  app.innerHTML=`<div class="dish"><a class="back" href="/">← All dishes</a><h1>${esc(d.name)}</h1><p class="meta">${esc(where(d))}${d.years?" · "+esc(d.years):""}${d.verified?" · Verified":""}</p>${d.photo?`<img class="photo" src="/api/photo?id=${d.id}&v=${d.photo}" alt="${esc(d.name)} from ${esc(d.restaurant)}">`:""}${d.memory?`<blockquote>${d.seeded?"<strong>About this dish</strong><br>":""}${esc(d.memory)}</blockquote>`:""}<button id="miss" class="cta" style="border:0;cursor:pointer" ${m?"disabled":""}>${m?"You miss this":"I miss this too"} (<span id="mc">${d.misses}</span>)</button> <button id="share" class="btn3">Share this dish</button> <span id="shmsg" role="status" class="sm"></span><div class="two">${col("original","Original")}${col("lighter","Lighter version")}</div>${compare(d.nutrition?.original,d.nutrition?.lighter)}${d.photo?"":d.photo_waiting?`<p class="sm">A photo is waiting for a quick review.</p>`:`<form id="pf" style="margin-top:18px"><label>Have a photo of this dish?<input name="photo" ${FILE} required></label><p class="sm" style="margin:0">Only share a photo you took or may use. We check it before it shows.</p><button type="submit">Add photo</button><div role="status"></div></form>`}<p class="sm"><button id="rep" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:13px" ${rep().includes(d.id)?"disabled":""}>${rep().includes(d.id)?"Reported. Thanks, we'll take a look.":"Report spam or a problem"}</button></p></div>`;
   document.title=`${d.name} from ${d.restaurant} | Lost Plates`;
   const pf=$("#pf");if(pf)pf.onsubmit=async e=>{e.preventDefault();const s=pf.querySelector("[role=status]"),b=pf.querySelector("button");b.disabled=true;s.textContent="Uploading…";try{await sendPhoto(d.id,pf.photo.files[0]);dish(d.id)}catch(err){s.textContent=err.message;b.disabled=false}};
   $("#share").onclick=()=>share(d);
   $("#rep").onclick=async e=>{if(!confirm("Report this dish for review?"))return;e.target.disabled=true;try{await api("",{action:"report",id:d.id});e.target.textContent="Reported. Thanks, we'll take a look.";try{localStorage.lpReported=JSON.stringify([...rep(),d.id])}catch{}}catch(err){e.target.disabled=false;alertMsg(err)}};
   $("#miss").onclick=async e=>{e.target.disabled=true;try{const r=await api("",{action:"miss",id:d.id});$("#mc").textContent=r.misses;e.target.firstChild.textContent="You miss this (";try{localStorage.lpMissed=JSON.stringify([...missed(),d.id])}catch{}}catch(err){e.target.disabled=false;alertMsg(err)}};
+  app.querySelectorAll("form[data-s]").forEach(f=>f.onsubmit=async e=>{e.preventDefault();const s=f.querySelector("[role=status]"),b=f.querySelector("button");b.disabled=true;s.textContent="Sending…";try{await api("",{action:"suggest",id:d.id,kind:f.dataset.s,text:f.text.value,why:f.why.value});f.innerHTML=`<p role="status" style="margin:0">Thanks! We'll compare it with the current recipe.</p>`}catch(err){s.textContent=err.message;b.disabled=false}});
   app.querySelectorAll("form[data-k]").forEach(f=>f.onsubmit=async e=>{e.preventDefault();const s=f.querySelector("[role=status]");s.textContent="Saving…";try{await api("",{action:"recipe",id:d.id,kind:f.dataset.k,text:f.querySelector("textarea").value});dish(d.id)}catch(err){s.textContent=err.message}});
  }catch(e){app.innerHTML=`<a class="back" href="/">← All dishes</a><div class="empty">${esc(e.message)}</div>`}
 }
@@ -216,7 +244,7 @@ function add(){
  <label>Restaurant *<input name="restaurant" required maxlength="120" placeholder="Name of the place"></label>
  <div class="row"><label>Town<input name="town" maxlength="80"></label><label>State<input name="state" maxlength="40"></label><label>Years open<input name="years" maxlength="40" placeholder="e.g. 1971–2024"></label></div>
  <label>Your memory of it<textarea name="memory" maxlength="2000" style="min-height:100px" placeholder="What made it special?"></textarea></label>
- <label>Original recipe (if you know it)<textarea name="original" maxlength="8000" placeholder="Ingredients, then steps"></textarea></label>
+ <label>Original recipe (if you know it)<textarea name="original" maxlength="8000" placeholder="${REC}"></textarea></label>
  <label>Lighter version (optional)<textarea name="lighter" maxlength="8000" placeholder="Your lighter take on it"></textarea></label>
  <label>Photo (optional)<input name="photo" ${FILE}></label><p class="sm" style="margin:-8px 0 0">Only share a photo you took or may use. We check it before it shows.</p>
  <label>Your email (optional, never shown)<input name="email" type="email" maxlength="200" autocomplete="email"></label><p class="sm" style="margin:-8px 0 0">Used only to tell you when someone adds a recipe to this dish.</p>

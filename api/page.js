@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, esc, SITE, dishId } from '../lib/db.js';
+import { estimate } from '../lib/nutrition.js';
 
 const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
 
@@ -38,7 +39,10 @@ export default async function handler(req, res) {
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${esc(title)}">
 <meta name="twitter:card" content="summary_large_image">`;
-  const rec = (t, v) => (v ? `<div><h2>${t}</h2><p class="rec">${esc(v)}</p></div>` : '');
+  const rec = (t, v) => {
+    const n = estimate(v);
+    return v ? `<div><h2>${t}</h2><p class="rec">${esc(v)}</p>${n.ok ? `<p class="sm">Estimated per serving: ${n.cal} calories, ${n.fat} g fat, ${n.sodium} mg sodium, ${n.protein} g protein</p>` : ''}</div>` : '';
+  };
   const body = `<div class="dish"><a class="back" href="/">← All dishes</a><h1>${esc(d.name)}</h1><p class="meta">${esc([d.restaurant, place, d.years].filter(Boolean).join(' · '))}</p>${d.photo ? `<img class="photo" src="/api/photo?id=${d.id}&amp;v=${d.photo}" alt="${esc(title)}">` : ''}${d.memory ? `<blockquote>${esc(d.memory)}</blockquote>` : ''}<div class="two">${rec('Original', d.original)}${rec('Lighter version', d.lighter)}</div></div>`;
   // Function replacers, so "$" in user text is never treated as a pattern.
   res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60');

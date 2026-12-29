@@ -2,7 +2,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { pg, serve } from './harness.js';
+import sharp from 'sharp';
 import { cleanJpeg } from '../lib/jpeg.js';
+import { estimate } from '../lib/nutrition.js';
+import { SEEDS } from '../lib/seeds.js';
 
 // 16x16 JPEG with a fake EXIF block added.
 const plain = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCCiiiuY+gP/9k=', 'base64');
@@ -112,6 +115,8 @@ test('photos wait for an admin, then show on the page and share image', async ()
   assert.match(mails.at(-1), /waiting for review/);
   assert.equal((await up()).status, 409);
   assert.equal((await call(`/api/photo?id=${id}`)).status, 404);
+  assert.equal((await call(`/api/photo?id=${id}&s=card`)).status, 404);
+  assert.equal((await call('/api/dishes?sort=new')).body.find((d) => d.id === id).photo, null);
   assert.equal((await call(`/api/admin?photo=${id}`)).body.toString().includes('GPS-SECRET'), false);
   assert.equal((await call('/api/admin', { action: 'photo', id, approve: true })).status, 401);
   const r = await call('/api/admin', { action: 'login', email: 'a@example.com', password: 'longenough1' });
@@ -120,6 +125,11 @@ test('photos wait for an admin, then show on the page and share image', async ()
   assert.deepEqual([list.waiting, list.dishes.length, list.dishes[0].photo], [1, 1, false]);
   await call('/api/admin', { action: 'photo', id, approve: true });
   assert.ok((await call(`/api/photo?id=${id}`)).body.equals(plain));
+  const small = await call(`/api/photo?id=${id}&s=card`), size = await sharp(small.body).metadata();
+  assert.deepEqual([small.headers.get('content-type'), size.width, size.height], ['image/jpeg', 560, 320]);
+  const cards = (await call('/api/dishes?sort=new')).body;
+  assert.ok(cards.find((d) => d.id === id).photo > 0);
+  assert.equal(cards.find((d) => d.id !== id).photo, null);
   assert.match((await call(`/dish/${id}`)).body.toString(), /class="photo"[\s\S]*Diner/);
   assert.match((await call(`/dish/${id}`)).body.toString(), /og\?id=\d+&amp;v=\d+/);
   const og = await call(`/api/og?id=${id}`);
@@ -129,6 +139,57 @@ test('photos wait for an admin, then show on the page and share image', async ()
   assert.equal((await call(`/api/photo?id=${id}`)).status, 404);
   assert.equal((await call('/api/admin', { action: 'delete', id })).status, 200);
   assert.equal((await pg.query('select 1 from photos')).rows.length, 0);
+});
+
+test('nutrition is worked out from the recipe, or refused', () => {
+  // By hand: 1 lb 80% beef 1152 cal + 4 buns 491 cal + 4 oz cheddar 458 cal = 2101, over 4.
+  const n = estimate('Serves 4\n\n1 lb ground beef\n4 hamburger buns\n4 oz cheddar\nSalt to taste\n\n1. Cook 10 minutes.');
+  assert.deepEqual([n.ok, n.servings, n.cal, n.skipped], [true, 4, 530, ['Salt to taste']]);
+  const cal = (line) => estimate(`Serves 1\n${line}\n1 cup water\n1 cup water`).cal;
+  assert.equal(cal('1 ½ cups sugar'), 1160); assert.equal(cal('1-1/2 cups sugar'), 1160);
+  assert.equal(cal('2 cans (15 oz each) black beans'), cal('2 15-oz cans black beans'));
+  assert.equal(cal('1/2 cup sugar, 1/2 cup sugar'), 770);
+  assert.ok(cal('1 lb 93% lean ground beef') < cal('1 lb ground beef'));
+  assert.ok(cal('4 lettuce leaves') < 20);
+  assert.equal(cal('1 T butter'), 100); assert.equal(cal('3 t butter'), 100);
+  assert.equal(estimate('1 cup milk\n1 cup sugar').why, 'servings');
+  assert.equal(estimate('Makes 24 cookies\n1 cup milk\n1 cup sugar').why, 'servings');
+  for (const x of ['1 cup almond flour', '1 can tomato soup', '2 oz salt pork', '1 cup clam juice', '1 cup unobtainium']) assert.equal(estimate(`Serves 2\n1 cup milk\n1 cup sugar\n${x}`).item, x);
+  assert.equal(estimate('Serves 2\n1 lb cod\n1 cup flour\n4 cups oil for frying').frying, true);
+  assert.equal(estimate(null), null);
+  for (const s of SEEDS) if (s.lighter) assert.ok(estimate(s.lighter).ok, s.key);
+});
+
+test('suggested recipes wait for an admin, swap in, and can be put back', async () => {
+  const id = await create({ original: 'Serves 2\n1 cup milk\n1 cup sugar' }, '7.0.0.1');
+  const suggest = (x) => post({ action: 'suggest', id, kind: 'original', text: 'BETTER', ...x }, '7.0.0.1');
+  assert.equal((await suggest({ kind: 'lighter' })).status, 409);
+  assert.equal((await suggest({ text: 'Serves 2\n1 cup milk\n1 cup sugar' })).status, 400);
+  assert.equal((await suggest({ id: 99999 })).status, 404);
+  assert.equal((await suggest({ why: 'I cooked there' })).status, 200);
+  assert.match(mails.at(-1), /suggestion is waiting/);
+  const dish = async () => (await call(`/api/dishes?id=${id}`)).body;
+  assert.match((await dish()).original, /milk/);
+  assert.equal((await dish()).nutrition.original.ok, true);
+  const list = async () => (await call('/api/admin?filter=suggestions')).body;
+  let r = await list();
+  const [s] = r.suggestions;
+  assert.deepEqual([r.suggested, s.text, s.why, /milk/.test(s.now)], [1, 'BETTER', 'I cooked there', true]);
+  const saved = cookie; cookie = '';
+  assert.equal((await call('/api/admin', { action: 'suggestion', id: s.id, use: true })).status, 401);
+  assert.equal((await list()).suggestions, undefined);
+  cookie = saved;
+  await call('/api/admin', { action: 'suggestion', id: s.id, use: true });
+  assert.equal((await dish()).original, 'BETTER');
+  r = await list();
+  assert.deepEqual([r.suggested, r.suggestions[0].status, /milk/.test(r.suggestions[0].text)], [0, 'replaced', true]);
+  await call('/api/admin', { action: 'suggestion', id: s.id, use: true });
+  assert.match((await dish()).original, /milk/);
+  await call('/api/admin', { action: 'suggestion', id: s.id, use: false });
+  assert.equal((await list()).suggestions.length, 0);
+  assert.equal((await call('/api/admin', { action: 'suggestion', id: s.id, use: true })).status, 404);
+  for (let i = 0; i < 10; i++) await post({ action: 'suggest', id, kind: 'original', text: 'v' + i }, '7.0.0.2');
+  assert.equal((await suggest()).status, 409);
 });
 
 test('sign-in attempts are limited', async () => {

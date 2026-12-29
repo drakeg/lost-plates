@@ -22,6 +22,7 @@ button.red{background:var(--mus)}button.ghost{background:transparent;color:inher
 .tag.r{background:var(--mus);color:#fff;border-color:var(--mus)}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:10px}.cmp>div{border:1px solid var(--line);border-radius:8px;padding:10px}.cmp p{white-space:pre-wrap;margin:6px 0 0;font-size:14px;overflow-wrap:anywhere}
 form.auth{max-width:380px}
 :focus-visible{outline:3px solid var(--mus);outline-offset:2px}
 </style>
@@ -31,7 +32,7 @@ form.auth{max-width:380px}
 const $=s=>document.querySelector(s),app=$("#app");
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const api=async(q,body)=>{const r=await fetch("/api/admin"+(q||""),body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Something went wrong");return j};
-let filter="reported",all=[],waiting=0;
+let filter="reported",all=[],waiting=0,sugg=[],suggested=0;
 
 function auth(setup){
  app.innerHTML=`<h1>${setup?"Create the admin account":"Admin sign in"}</h1>${setup?"<p>No admin exists yet. The first account created here becomes the admin.</p>":""}
@@ -41,22 +42,23 @@ function auth(setup){
  $("#f").onsubmit=async e=>{e.preventDefault();try{await api("",{action:setup?"setup":"login",...Object.fromEntries(new FormData(e.target))});start()}catch(err){$("#m").textContent=err.message}};
 }
 async function start(){
- try{const r=await api("?filter="+filter);if(!r.signedIn)return auth(r.setup);all=r.dishes;waiting=r.waiting;list(r.email)}catch(e){app.innerHTML=`<p>${esc(e.message)}</p>`}
+ try{const r=await api("?filter="+filter);if(!r.signedIn)return auth(r.setup);all=r.dishes;waiting=r.waiting;sugg=r.suggestions;suggested=r.suggested;list(r.email)}catch(e){app.innerHTML=`<p>${esc(e.message)}</p>`}
 }
 function list(email){
- const tabs=[["reported","Reported"],["photos",`Photos to review (${waiting})`],["hidden","Hidden"],["all","All"]];
+ const tabs=[["reported","Reported"],["photos",`Photos to review (${waiting})`],["suggestions",`Suggestions (${suggested})`],["hidden","Hidden"],["all","All"]];
  app.innerHTML=`<div class="bar" style="justify-content:space-between"><h1 style="margin:0">Lost Plates admin</h1><span class="meta">${esc(email)} <button class="ghost" id="out">Sign out</button></span></div>
  <div class="bar">${tabs.map(([k,t])=>`<button class="${k===filter?"":"ghost"}" data-f="${k}">${t}</button>`).join("")}<a href="/" class="meta">View site</a></div>
  <p class="meta" id="st"></p>
- <div id="l">${all.length?all.map(card).join(""):`<p class="meta">Nothing here.</p>`}</div>`;
+ <div id="l">${filter==="suggestions"?(sugg.map(scard).join("")||`<p class="meta">Nothing here.</p>`):all.length?all.map(card).join(""):`<p class="meta">Nothing here.</p>`}</div>`;
  stats();
  $("#out").onclick=async()=>{await api("",{action:"logout"});start()};
  app.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{filter=b.dataset.f;start()});
+ app.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>decide(b.dataset.s==="use",+b.closest(".card").dataset.sid));
  app.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>act(b.dataset.a,+b.closest(".card").dataset.id));
 }
 async function stats(){
  try{
-  const {stats:s=[]}=await api("?stats=1"),names=[["home","Home views"],["dish","Dish views"],["share","Shares"],["add","Dishes added"],["miss","Misses"],["recipe","Recipes added"],["photo","Photos added"]];
+  const {stats:s=[]}=await api("?stats=1"),names=[["home","Home views"],["dish","Dish views"],["share","Shares"],["add","Dishes added"],["miss","Misses"],["recipe","Recipes added"],["photo","Photos added"],["suggest","Suggestions"]];
   $("#st").textContent="Last 7 days (all time): "+names.map(([k,t])=>{const r=s.find(x=>x.name===k);return `${t} ${r?.week||0} (${r?.total||0})`}).join(" · ");
  }catch{}
 }
@@ -66,6 +68,17 @@ const card=d=>`<div class="card" data-id="${d.id}"><strong>${esc(d.name)}</stron
  ${d.memory?`<p>${esc(d.memory)}</p>`:""}
  ${d.photo===null?"":`<p><img src="/api/admin?photo=${d.id}" alt="Photo for ${esc(d.name)}" loading="lazy" style="max-width:100%;max-height:260px;border-radius:8px"></p><div class="bar">${d.photo?'<span class="tag">Photo live</span>':'<button data-a="okphoto">Approve photo</button>'}<button class="ghost" data-a="nophoto">Remove photo</button></div>`}
  <div class="bar"><button class="ghost" data-a="verify">${d.verified?"Unverify":"Verify"}</button><button class="ghost" data-a="hide">${d.hidden?"Unhide":"Hide"}</button><button class="ghost" data-a="edit">Edit</button><button class="red" data-a="delete">Delete</button><a class="meta" href="/dish/${d.id}" target="_blank">Open</a></div></div>`;
+const scard=s=>{const old=s.status==="replaced";return `<div class="card" data-sid="${s.id}"><strong>${esc(s.name)}</strong> · ${esc(s.restaurant)} <span class="tag">${s.kind==="lighter"?"Lighter version":"Original recipe"}</span>${old?'<span class="tag">Earlier recipe</span>':'<span class="tag r">Waiting</span>'}${s.verified?'<span class="tag">Verified dish</span>':""}
+ <div class="meta">${new Date(s.created_at).toLocaleDateString()} · <a href="/dish/${s.dish_id}" target="_blank">Open dish</a></div>
+ ${s.why?`<p><strong>What's better:</strong> ${esc(s.why)}</p>`:""}
+ <div class="cmp"><div><b>Live now</b><p>${esc(s.now||"(none)")}</p></div><div><b>${old?"Earlier recipe":"Suggested"}</b><p>${esc(s.text)}</p></div></div>
+ <div class="bar"><button data-s="use">${old?"Put this one back":"Use this recipe"}</button><button class="ghost" data-s="drop">${old?"Delete":"Decline"}</button></div></div>`};
+async function decide(use,id){
+ const s=sugg.find(x=>x.id===id);
+ if(use&&s.verified&&!confirm("This dish is marked Verified, and it will stay that way with the new recipe. Continue?"))return;
+ if(!use&&!confirm("Delete this recipe permanently?"))return;
+ try{await api("",{action:"suggestion",id,use});start()}catch(e){alert(e.message)}
+}
 async function act(a,id){
  const d=all.find(x=>x.id===id);
  try{

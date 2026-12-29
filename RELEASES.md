@@ -1,5 +1,8 @@
 # Releases
 
+## 0.5.0 (unreleased)
+Nutrition estimates, recipe suggestions, photos on the home page.
+
 ## 0.4.0 (unreleased)
 Rate limits, recipe emails, dish photos, automated tests.
 

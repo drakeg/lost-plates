@@ -1,5 +1,10 @@
 # Sprints
 
+## Sprint 5: Nutrition, suggestions, card photos (Dec 2026)
+- Estimated calories, fat, sodium and protein per serving, worked out from each recipe's own ingredient list with built-in USDA SR28 values; a side-by-side comparison when a dish has both recipes; no number when a sizeable ingredient can't be read
+- Visitors can suggest a better recipe; an admin compares it with the live one, uses or declines it, and can put the earlier recipe back
+- Approved photos on the home page cards, resized on the server and cached by the CDN
+
 ## Sprint 4: Limits, emails, photos (Dec 2026)
 - Per-IP rate limits on adding dishes, recipes, photos, misses, reports and admin sign-in; one visitor's repeat reports of a dish count once a day, so nobody can hide a dish alone
 - Submitters get an email when a recipe is added to their dish, with a one-click stop link (needs `SMTP_USER` and `SMTP_PASS`)
