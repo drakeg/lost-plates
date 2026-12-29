@@ -1,4 +1,5 @@
-// GET serves a dish's approved photo. POST adds one, which stays private until an admin approves it.
+// GET serves a dish's approved photo (add &s=card for the small home page size). POST adds one, which stays private until an admin approves it.
+import sharp from 'sharp';
 import { db, count, dishId } from '../lib/db.js';
 import { allow, tooMany } from '../lib/limit.js';
 import { cleanJpeg } from '../lib/jpeg.js';
@@ -15,7 +16,10 @@ export default async function handler(req, res) {
       res.setHeader('Content-Type', 'image/jpeg');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600');
-      return res.send(Buffer.from(p.b, 'base64'));
+      const full = Buffer.from(p.b, 'base64');
+      if (req.query.s !== 'card') return res.send(full);
+      // The CDN keeps the result, so each photo is only resized now and then.
+      return res.send(await sharp(full).resize(560, 320, { fit: 'cover' }).jpeg({ quality: 76 }).toBuffer());
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'GET or POST' });
     const id = dishId(String(req.body?.id)), raw = req.body?.data;

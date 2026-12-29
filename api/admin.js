@@ -41,13 +41,17 @@ export default async function handler(req, res) {
         res.setHeader('Cache-Control', 'private, no-store');
         return res.send(Buffer.from(p.b, 'base64'));
       }
+      const [{ suggested }] = await sql`select count(*)::int suggested from suggestions where status = 'waiting'`;
       const filter = ['hidden', 'reported', 'photos'].includes(req.query.filter) ? req.query.filter : 'all';
       const rows = await sql`select d.id, name, restaurant, town, state, years, memory, original, lighter, misses, verified, hidden, reports, email, d.created_at, p.approved photo
         from dishes d left join photos p on p.dish_id = d.id
         where ${filter} = 'all' or (${filter} = 'hidden' and hidden) or (${filter} = 'reported' and reports > 0) or (${filter} = 'photos' and p.approved is false)
         order by case when ${filter} = 'reported' then reports else 0 end desc, d.created_at desc limit 200`;
+      const suggestions = req.query.filter === 'suggestions' ? await sql`select s.id, s.dish_id, s.kind, s.text, s.why, s.status, s.created_at, d.name, d.restaurant, d.verified,
+        case when s.kind = 'lighter' then d.lighter else d.original end now
+        from suggestions s join dishes d on d.id = s.dish_id order by (s.status = 'waiting') desc, s.created_at desc limit 100` : [];
       const [{ waiting }] = await sql`select count(*)::int waiting from photos where not approved`;
-      return res.json({ signedIn: true, email: me.email, dishes: rows, waiting });
+      return res.json({ signedIn: true, email: me.email, dishes: rows, waiting, suggestions, suggested });
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'GET or POST' });
     const b = req.body || {};
@@ -95,6 +99,20 @@ export default async function handler(req, res) {
     if (b.action === 'photo') {
       if (b.approve) await sql`update photos set approved = true where dish_id = ${id}`;
       else await sql`delete from photos where dish_id = ${id}`;
+      return res.json({ ok: true });
+    }
+    if (b.action === 'suggestion') {
+      if (b.use) {
+        // Swap the texts in one step: the suggestion goes live and the recipe it replaces is kept in its place.
+        const [r] = await sql`with s as (select id, dish_id, kind, text from suggestions where id = ${id}),
+            d as (select d.id, case when s.kind = 'lighter' then d.lighter else d.original end old from dishes d join s on s.dish_id = d.id),
+            u as (update dishes set original = case when s.kind = 'original' then s.text else original end,
+              lighter = case when s.kind = 'lighter' then s.text else lighter end from s where dishes.id = s.dish_id returning dishes.id),
+            k as (update suggestions set text = d.old, why = null, status = 'replaced', created_at = now() from d where suggestions.id = ${id} and d.old is not null),
+            x as (delete from suggestions using d where suggestions.id = ${id} and d.old is null)
+          select id from u`;
+        if (!r) return res.status(404).json({ error: 'Not found' });
+      } else await sql`delete from suggestions where id = ${id}`;
       return res.json({ ok: true });
     }
     if (b.action === 'delete') {
