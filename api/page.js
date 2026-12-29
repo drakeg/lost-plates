@@ -12,7 +12,8 @@ export default async function handler(req, res) {
   let d;
   try {
     const sql = await db();
-    if (id) [d] = await sql`select id, name, restaurant, town, state, years, memory, original, lighter from dishes where id = ${id} and not hidden`;
+    if (id) [d] = await sql`select d.id, name, restaurant, town, state, years, memory, original, lighter, extract(epoch from p.created_at)::int photo
+      from dishes d left join photos p on p.dish_id = d.id and p.approved where d.id = ${id} and not hidden`;
   } catch (e) {
     console.error(e);
     return res.status(500).send(html); // the page script shows the error
@@ -32,13 +33,13 @@ export default async function handler(req, res) {
 <meta property="og:url" content="${url}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(desc)}">
-<meta property="og:image" content="${SITE}/api/og?id=${d.id}">
+<meta property="og:image" content="${SITE}/api/og?id=${d.id}${d.photo ? `&amp;v=${d.photo}` : ''}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${esc(title)}">
 <meta name="twitter:card" content="summary_large_image">`;
   const rec = (t, v) => (v ? `<div><h2>${t}</h2><p class="rec">${esc(v)}</p></div>` : '');
-  const body = `<div class="dish"><a class="back" href="/">← All dishes</a><h1>${esc(d.name)}</h1><p class="meta">${esc([d.restaurant, place, d.years].filter(Boolean).join(' · '))}</p>${d.memory ? `<blockquote>${esc(d.memory)}</blockquote>` : ''}<div class="two">${rec('Original', d.original)}${rec('Lighter version', d.lighter)}</div></div>`;
+  const body = `<div class="dish"><a class="back" href="/">← All dishes</a><h1>${esc(d.name)}</h1><p class="meta">${esc([d.restaurant, place, d.years].filter(Boolean).join(' · '))}</p>${d.photo ? `<img class="photo" src="/api/photo?id=${d.id}&amp;v=${d.photo}" alt="${esc(title)}">` : ''}${d.memory ? `<blockquote>${esc(d.memory)}</blockquote>` : ''}<div class="two">${rec('Original', d.original)}${rec('Lighter version', d.lighter)}</div></div>`;
   // Function replacers, so "$" in user text is never treated as a pattern.
   res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60');
   return res.send(html

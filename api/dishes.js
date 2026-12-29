@@ -1,4 +1,7 @@
-import { db, T, count, REPORT_LIMIT } from '../lib/db.js';
+import { randomBytes } from 'node:crypto';
+import { db, T, count, dishId, REPORT_LIMIT } from '../lib/db.js';
+import { allow, tooMany } from '../lib/limit.js';
+import { recipeAdded } from '../lib/mail.js';
 
 export default async function handler(req, res) {
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: 'Database not connected yet' });
@@ -7,7 +10,9 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const { id, q, sort } = req.query;
       if (id) {
-        const [d] = await sql`select id,name,restaurant,town,state,years,memory,original,lighter,misses,verified,seeded,created_at from dishes where id=${+id} and not hidden`;
+        const [d] = await sql`select d.id,name,restaurant,town,state,years,memory,original,lighter,misses,verified,seeded,d.created_at,
+          case when p.approved then extract(epoch from p.created_at)::int end photo, (p.approved is false) photo_waiting
+          from dishes d left join photos p on p.dish_id = d.id where d.id=${dishId(id)} and not hidden`;
         return d ? res.json(d) : res.status(404).json({ error: 'Not found' });
       }
       const like = q ? `%${String(q).slice(0, 80)}%` : '%';
@@ -23,32 +28,38 @@ export default async function handler(req, res) {
       if (['home', 'dish', 'share'].includes(b.name)) await count(sql, b.name);
       return res.json({ ok: true });
     }
+    const id = dishId(String(b.id));
     if (b.action === 'create') {
       const name = T(b.name, 120), restaurant = T(b.restaurant, 120);
       if (!name || !restaurant) return res.status(400).json({ error: 'Dish and restaurant are required' });
-      const email = T(b.email, 200);
-      const [r] = await sql`insert into dishes (name,restaurant,town,state,years,memory,original,lighter,email)
-        values (${name},${restaurant},${T(b.town, 80)},${T(b.state, 40)},${T(b.years, 40)},${T(b.memory, 2000)},${T(b.original, 8000)},${T(b.lighter, 8000)},${email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null})
+      if (!(await allow(sql, req, 'create'))) return tooMany(res);
+      const raw = T(b.email, 200), email = raw && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(raw) ? raw.toLowerCase() : null;
+      const [r] = await sql`insert into dishes (name,restaurant,town,state,years,memory,original,lighter,email,notify,notify_token)
+        values (${name},${restaurant},${T(b.town, 80)},${T(b.state, 40)},${T(b.years, 40)},${T(b.memory, 2000)},${T(b.original, 8000)},${T(b.lighter, 8000)},${email},${!!email},${randomBytes(16).toString('hex')})
         returning id`;
       await count(sql, 'add');
       return res.json({ id: r.id });
     }
     if (b.action === 'miss') {
-      const [r] = await sql`update dishes set misses = misses + 1 where id=${+b.id} returning misses`;
+      if (!(await allow(sql, req, 'miss')) || !(await allow(sql, req, 'miss-dish', id))) return tooMany(res);
+      const [r] = await sql`update dishes set misses = misses + 1 where id=${id} and not hidden returning misses`;
       if (r) await count(sql, 'miss');
       return r ? res.json(r) : res.status(404).json({ error: 'Not found' });
     }
     if (b.action === 'recipe') {
       const text = T(b.text, 8000);
       if (!text) return res.status(400).json({ error: 'Recipe is empty' });
+      if (!(await allow(sql, req, 'recipe'))) return tooMany(res);
       const r = b.kind === 'lighter'
-        ? await sql`update dishes set lighter=${text} where id=${+b.id} and lighter is null returning id`
-        : await sql`update dishes set original=${text} where id=${+b.id} and original is null returning id`;
-      if (r.length) await count(sql, 'recipe');
+        ? await sql`update dishes set lighter=${text} where id=${id} and lighter is null and not hidden returning *`
+        : await sql`update dishes set original=${text} where id=${id} and original is null and not hidden returning *`;
+      if (r.length) { await count(sql, 'recipe'); await recipeAdded(r[0], b.kind); }
       return r.length ? res.json({ ok: true }) : res.status(409).json({ error: 'A recipe is already there' });
     }
     if (b.action === 'report') {
-      const [r] = await sql`update dishes set reports = reports + 1, hidden = hidden or reports + 1 >= ${REPORT_LIMIT} where id=${+b.id} returning id`;
+      if (!(await allow(sql, req, 'report'))) return tooMany(res);
+      if (!(await allow(sql, req, 'report-dish', id))) return res.json({ ok: true }); // already counted today
+      const [r] = await sql`update dishes set reports = reports + 1, hidden = hidden or reports + 1 >= ${REPORT_LIMIT} where id=${id} returning id`;
       return r ? res.json({ ok: true }) : res.status(404).json({ error: 'Not found' });
     }
     return res.status(400).json({ error: 'Unknown action' });
