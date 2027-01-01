@@ -1,5 +1,8 @@
 # Sprints
 
+## Sprint 7: Gentle swaps (Jan 2027)
+- Up to three optional ingredient swaps under an original recipe, closed until opened, each with a cooking tip and the real difference per serving from the same USDA estimate; no number when it can't be worked out, and no swap when the saving is trivial or the ingredient is already light
+
 ## Sprint 6: Browse pages, suggestion emails, more foods (Jan 2027)
 - Browse by state (`/states`, `/state/:slug`) and by restaurant (`/restaurants`, `/restaurant/:slug`), rendered on the server, linked from the home and dish pages and listed in the sitemap; "NY" and "New York" are one state, "The Brown Derby" and "Brown Derby" one restaurant
 - Optional email on the suggestion form: one email when an admin uses the recipe, then the address is cleared
