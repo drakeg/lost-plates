@@ -40,6 +40,9 @@ Worked out on the server from the recipe text, with no outside service. A recipe
 
 Values come from the USDA National Nutrient Database, Standard Reference 28 (public domain). To add foods, edit the list in `scripts/build-foods.mjs` and run it on a folder holding the SR28 text files (`FOOD_DES.txt`, `NUT_DATA.txt`, `WEIGHT.txt`). There is a copy in [alyssaq/usda-sqlite](https://github.com/alyssaq/usda-sqlite/tree/master/data).
 
+### Swaps
+`lib/swaps.js` offers up to three optional swaps for an original recipe, such as Greek yogurt for sour cream. Savings come from estimating the recipe with and without the swap. Keep them friendly: optional, never a judgment of the original, and never adding a common allergen.
+
 ## Rate limits
 Limits per visitor are in `lib/limit.js`. They store a keyed hash of the IP address, never the address, and expired rows are cleared out.
 

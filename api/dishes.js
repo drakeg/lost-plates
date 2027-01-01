@@ -3,6 +3,7 @@ import { db, T, count, dishId, mailAddr, REPORT_LIMIT } from '../lib/db.js';
 import { allow, tooMany } from '../lib/limit.js';
 import { recipeAdded, suggestionWaiting } from '../lib/mail.js';
 import { estimate } from '../lib/nutrition.js';
+import { saving, swaps } from '../lib/swaps.js';
 import { link } from '../lib/places.js';
 
 const WAITING_LIMIT = 10; // undecided suggestions per dish
@@ -17,7 +18,7 @@ export default async function handler(req, res) {
         const [d] = await sql`select d.id,name,restaurant,town,state,years,memory,original,lighter,misses,verified,seeded,d.created_at,
           case when p.approved then extract(epoch from p.created_at)::int end photo, (p.approved is false) photo_waiting
           from dishes d left join photos p on p.dish_id = d.id where d.id=${dishId(id)} and not hidden`;
-        return d ? res.json({ ...d, links: { restaurant: link('restaurant', d.restaurant), state: link('state', d.state) }, nutrition: { original: estimate(d.original), lighter: estimate(d.lighter) } }) : res.status(404).json({ error: 'Not found' });
+        return d ? res.json({ ...d, links: { restaurant: link('restaurant', d.restaurant), state: link('state', d.state) }, nutrition: { original: estimate(d.original), lighter: estimate(d.lighter) }, swaps: swaps(d.original).map(({ save, ...s }) => ({ ...s, saves: saving(save) })) }) : res.status(404).json({ error: 'Not found' });
       }
       const like = q ? `%${String(q).slice(0, 80)}%` : '%';
       const rows = sort === 'new'

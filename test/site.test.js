@@ -5,6 +5,7 @@ import { pg, serve } from './harness.js';
 import sharp from 'sharp';
 import { cleanJpeg } from '../lib/jpeg.js';
 import { estimate } from '../lib/nutrition.js';
+import { saving, swaps } from '../lib/swaps.js';
 import { SEEDS } from '../lib/seeds.js';
 
 // 16x16 JPEG with a fake EXIF block added.
@@ -152,6 +153,7 @@ test('nutrition is worked out from the recipe, or refused', () => {
   assert.ok(cal('1 lb 93% lean ground beef') < cal('1 lb ground beef'));
   assert.ok(cal('4 lettuce leaves') < 20);
   assert.equal(cal('1 T butter'), 100); assert.equal(cal('3 t butter'), 100);
+  assert.ok(cal('8 oz reduced-fat cheddar') < cal('8 oz cheddar')); assert.ok(cal('1 cup fat-free milk') < cal('1 cup low-fat milk'));
   assert.equal(estimate('1 cup milk\n1 cup sugar').why, 'servings');
   assert.equal(estimate('Makes 24 cookies\n1 cup milk\n1 cup sugar').why, 'servings');
   for (const x of ['1 cup almond flour', '1 can lentil soup', '2 oz pork rinds', '1 cup celery juice', '1 packet ranch dressing mix', '1 cup unobtainium']) assert.equal(estimate(`Serves 2\n1 cup milk\n1 cup sugar\n${x}`).item, x);
@@ -165,6 +167,29 @@ test('nutrition is worked out from the recipe, or refused', () => {
   for (const x of ['1 can (10.75 oz) condensed tomato soup', '1/4 lb salt pork', '1/2 cup clam juice', '1 envelope onion soup mix', '12 sheets phyllo dough', '2 tbsp sherry vinegar', '4 rib eye steaks', '1 box (3 oz) strawberry Jell-O', '1/4 cup pimento-stuffed olives', '1 can root beer']) assert.ok(food(x).ok, x);
   assert.equal(estimate(null), null);
   for (const s of SEEDS) if (s.lighter) assert.ok(estimate(s.lighter).ok, s.key);
+});
+
+test('swaps are few, real and optional', async () => {
+  const text = 'Serves 4\n\n1 lb ground beef\n1 cup sour cream\n1/2 cup mayonnaise\n4 oz cheddar\n4 cups chicken broth\n1 cup rice\n\n1. Brown the bacon and ground beef.';
+  const s = swaps(text);
+  assert.equal(s.length, 3);
+  assert.ok(s.every((x) => x.save && (x.save.cal >= 20 || x.save.sodium >= 100)));
+  assert.ok(!swaps(text, 20).some((x) => x.from === 'bacon'), 'steps are not ingredients');
+  // The saving is the real difference between the two recipes.
+  const beef = swaps(text, 20).find((x) => x.from === 'ground beef');
+  assert.equal(beef.save.cal, estimate(text).cal - estimate(text.replace('ground beef', '93% lean ground beef')).cal);
+  assert.match(saving(beef.save), /^about \d+ fewer calories/);
+  // Every swap's own wording can be measured, so no swap is silently broken.
+  for (const line of ['1 cup sour cream', '1 cup heavy cream', '1 cup mayo', '8 oz cream cheese', '1 lb ground beef', '8 slices bacon', '8 oz cheddar', '2 cups ricotta', '4 cups beef stock', '1/2 cup soy sauce', '2 cups tomato sauce'])
+    assert.ok(swaps(`Serves 2\n${line}\n1 cup water\n1 cup water`)[0]?.save, line);
+  // Nothing to add when it is already light, and no number when there is none.
+  assert.deepEqual(swaps('Serves 4\n1 lb 93% lean ground beef\n1 cup light sour cream\n4 cups low-sodium chicken broth\n1 cup brown rice'), []);
+  const loose = swaps('1 cup sour cream\n1 cup unobtainium');
+  assert.deepEqual([loose.length, loose[0].save, saving(loose[0].save)], [1, null, '']);
+  assert.deepEqual(swaps(null), []);
+  const id = await create({ original: text }, '7.0.0.9');
+  const d = (await call(`/api/dishes?id=${id}`)).body;
+  assert.equal(d.swaps.length, 3); assert.match(d.swaps[0].saves, /per serving$/);
 });
 
 test('suggested recipes wait for an admin, swap in, and can be put back', async () => {
