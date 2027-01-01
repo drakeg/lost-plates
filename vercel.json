@@ -1,7 +1,14 @@
 {
   "rewrites": [
     { "source": "/dish/:id", "destination": "/api/page?id=:id" },
+    { "source": "/states", "destination": "/api/browse?by=state" },
+    { "source": "/state/:slug", "destination": "/api/browse?by=state&slug=:slug" },
+    { "source": "/restaurants", "destination": "/api/browse?by=restaurant" },
+    { "source": "/restaurant/:slug", "destination": "/api/browse?by=restaurant&slug=:slug" },
     { "source": "/sitemap.xml", "destination": "/api/sitemap" }
   ],
-  "functions": { "api/page.js": { "includeFiles": "index.html" } }
+  "functions": {
+    "api/page.js": { "includeFiles": "index.html" },
+    "api/browse.js": { "includeFiles": "index.html" }
+  }
 }

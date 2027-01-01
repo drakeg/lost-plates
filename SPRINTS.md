@@ -1,5 +1,10 @@
 # Sprints
 
+## Sprint 6: Browse pages, suggestion emails, more foods (Jan 2027)
+- Browse by state (`/states`, `/state/:slug`) and by restaurant (`/restaurants`, `/restaurant/:slug`), rendered on the server, linked from the home and dish pages and listed in the sitemap; "NY" and "New York" are one state, "The Brown Derby" and "Brown Derby" one restaurant
+- Optional email on the suggestion form: one email when an admin uses the recipe, then the address is cleared
+- Nutrition list up from 226 to 492 foods, and fewer misreadings (butter beans as butter, spaghetti squash as pasta, chopped peppers as the spice)
+
 ## Sprint 5: Nutrition, suggestions, card photos (Dec 2026)
 - Estimated calories, fat, sodium and protein per serving, worked out from each recipe's own ingredient list with built-in USDA SR28 values; a side-by-side comparison when a dish has both recipes; no number when a sizeable ingredient can't be read
 - Visitors can suggest a better recipe; an admin compares it with the live one, uses or declines it, and can put the earlier recipe back

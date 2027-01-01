@@ -1,9 +1,12 @@
 # Releases
 
-## 0.5.0 (unreleased)
+## 0.6.0 (unreleased)
+Browse pages by state and restaurant, an email when your suggestion is used, and more than twice as many foods in the nutrition estimates.
+
+## 0.5.0 (Dec 2026)
 Nutrition estimates, recipe suggestions, photos on the home page.
 
-## 0.4.0 (unreleased)
+## 0.4.0 (Dec 2026)
 Rate limits, recipe emails, dish photos, automated tests.
 
 ## 0.3.0 (Dec 2026)
