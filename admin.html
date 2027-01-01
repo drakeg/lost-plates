@@ -58,7 +58,7 @@ function list(email){
 }
 async function stats(){
  try{
-  const {stats:s=[]}=await api("?stats=1"),names=[["home","Home views"],["dish","Dish views"],["share","Shares"],["add","Dishes added"],["miss","Misses"],["recipe","Recipes added"],["photo","Photos added"],["suggest","Suggestions"]];
+  const {stats:s=[]}=await api("?stats=1"),names=[["home","Home views"],["dish","Dish views"],["browse","Browse views"],["share","Shares"],["add","Dishes added"],["miss","Misses"],["recipe","Recipes added"],["photo","Photos added"],["suggest","Suggestions"]];
   $("#st").textContent="Last 7 days (all time): "+names.map(([k,t])=>{const r=s.find(x=>x.name===k);return `${t} ${r?.week||0} (${r?.total||0})`}).join(" · ");
  }catch{}
 }
@@ -69,7 +69,7 @@ const card=d=>`<div class="card" data-id="${d.id}"><strong>${esc(d.name)}</stron
  ${d.photo===null?"":`<p><img src="/api/admin?photo=${d.id}" alt="Photo for ${esc(d.name)}" loading="lazy" style="max-width:100%;max-height:260px;border-radius:8px"></p><div class="bar">${d.photo?'<span class="tag">Photo live</span>':'<button data-a="okphoto">Approve photo</button>'}<button class="ghost" data-a="nophoto">Remove photo</button></div>`}
  <div class="bar"><button class="ghost" data-a="verify">${d.verified?"Unverify":"Verify"}</button><button class="ghost" data-a="hide">${d.hidden?"Unhide":"Hide"}</button><button class="ghost" data-a="edit">Edit</button><button class="red" data-a="delete">Delete</button><a class="meta" href="/dish/${d.id}" target="_blank">Open</a></div></div>`;
 const scard=s=>{const old=s.status==="replaced";return `<div class="card" data-sid="${s.id}"><strong>${esc(s.name)}</strong> · ${esc(s.restaurant)} <span class="tag">${s.kind==="lighter"?"Lighter version":"Original recipe"}</span>${old?'<span class="tag">Earlier recipe</span>':'<span class="tag r">Waiting</span>'}${s.verified?'<span class="tag">Verified dish</span>':""}
- <div class="meta">${new Date(s.created_at).toLocaleDateString()} · <a href="/dish/${s.dish_id}" target="_blank">Open dish</a></div>
+ <div class="meta">${new Date(s.created_at).toLocaleDateString()} · <a href="/dish/${s.dish_id}" target="_blank">Open dish</a>${s.email?` · ${esc(s.email)} gets an email if you use this`:""}</div>
  ${s.why?`<p><strong>What's better:</strong> ${esc(s.why)}</p>`:""}
  <div class="cmp"><div><b>Live now</b><p>${esc(s.now||"(none)")}</p></div><div><b>${old?"Earlier recipe":"Suggested"}</b><p>${esc(s.text)}</p></div></div>
  <div class="bar"><button data-s="use">${old?"Put this one back":"Use this recipe"}</button><button class="ghost" data-s="drop">${old?"Delete":"Decline"}</button></div></div>`};
@@ -77,7 +77,7 @@ async function decide(use,id){
  const s=sugg.find(x=>x.id===id);
  if(use&&s.verified&&!confirm("This dish is marked Verified, and it will stay that way with the new recipe. Continue?"))return;
  if(!use&&!confirm("Delete this recipe permanently?"))return;
- try{await api("",{action:"suggestion",id,use});start()}catch(e){alert(e.message)}
+ try{const r=await api("",{action:"suggestion",id,use});if(r.unsent)alert(`The recipe is live, but the email to ${r.unsent} wasn't sent. The address is no longer saved, so copy it now if you want to write to them.`);start()}catch(e){alert(e.message)}
 }
 async function act(a,id){
  const d=all.find(x=>x.id===id);

@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { db, T, count, dishId, REPORT_LIMIT } from '../lib/db.js';
+import { db, T, count, dishId, mailAddr, REPORT_LIMIT } from '../lib/db.js';
 import { allow, tooMany } from '../lib/limit.js';
 import { recipeAdded, suggestionWaiting } from '../lib/mail.js';
 import { estimate } from '../lib/nutrition.js';
+import { link } from '../lib/places.js';
 
 const WAITING_LIMIT = 10; // undecided suggestions per dish
 
@@ -16,7 +17,7 @@ export default async function handler(req, res) {
         const [d] = await sql`select d.id,name,restaurant,town,state,years,memory,original,lighter,misses,verified,seeded,d.created_at,
           case when p.approved then extract(epoch from p.created_at)::int end photo, (p.approved is false) photo_waiting
           from dishes d left join photos p on p.dish_id = d.id where d.id=${dishId(id)} and not hidden`;
-        return d ? res.json({ ...d, nutrition: { original: estimate(d.original), lighter: estimate(d.lighter) } }) : res.status(404).json({ error: 'Not found' });
+        return d ? res.json({ ...d, links: { restaurant: link('restaurant', d.restaurant), state: link('state', d.state) }, nutrition: { original: estimate(d.original), lighter: estimate(d.lighter) } }) : res.status(404).json({ error: 'Not found' });
       }
       const like = q ? `%${String(q).slice(0, 80)}%` : '%';
       const rows = sort === 'new'
@@ -28,7 +29,7 @@ export default async function handler(req, res) {
     const b = req.body || {};
     if (b.website) return res.json({ ok: true }); // honeypot
     if (b.action === 'track') {
-      if (['home', 'dish', 'share'].includes(b.name)) await count(sql, b.name);
+      if (['home', 'dish', 'share', 'browse'].includes(b.name)) await count(sql, b.name);
       return res.json({ ok: true });
     }
     const id = dishId(String(b.id));
@@ -36,7 +37,7 @@ export default async function handler(req, res) {
       const name = T(b.name, 120), restaurant = T(b.restaurant, 120);
       if (!name || !restaurant) return res.status(400).json({ error: 'Dish and restaurant are required' });
       if (!(await allow(sql, req, 'create'))) return tooMany(res);
-      const raw = T(b.email, 200), email = raw && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(raw) ? raw.toLowerCase() : null;
+      const email = mailAddr(b.email);
       const [r] = await sql`insert into dishes (name,restaurant,town,state,years,memory,original,lighter,email,notify,notify_token)
         values (${name},${restaurant},${T(b.town, 80)},${T(b.state, 40)},${T(b.years, 40)},${T(b.memory, 2000)},${T(b.original, 8000)},${T(b.lighter, 8000)},${email},${!!email},${randomBytes(16).toString('hex')})
         returning id`;
@@ -60,8 +61,9 @@ export default async function handler(req, res) {
       return r.length ? res.json({ ok: true }) : res.status(409).json({ error: 'A recipe is already there' });
     }
     if (b.action === 'suggest') {
-      const text = T(b.text, 8000), kind = b.kind === 'lighter' ? 'lighter' : 'original';
+      const text = T(b.text, 8000), kind = b.kind === 'lighter' ? 'lighter' : 'original', email = mailAddr(b.email);
       if (!text) return res.status(400).json({ error: 'Recipe is empty' });
+      if (T(b.email) && !email) return res.status(400).json({ error: "That email address doesn't look right. Fix it or leave it blank." });
       if (!(await allow(sql, req, 'suggest'))) return tooMany(res);
       const [d] = await sql`select case when ${kind} = 'lighter' then lighter else original end now,
         (select count(*)::int from suggestions where dish_id = ${id} and status = 'waiting') waiting from dishes where id = ${id} and not hidden`;
@@ -69,7 +71,7 @@ export default async function handler(req, res) {
       if (!d.now) return res.status(409).json({ error: 'There is no recipe here yet. Add yours directly.' });
       if (d.now.trim() === text) return res.status(400).json({ error: "That's the same as the recipe already here." });
       if (d.waiting >= WAITING_LIMIT) return res.status(409).json({ error: 'This dish already has several suggestions waiting. Please try again later.' });
-      await sql`insert into suggestions (dish_id, kind, text, why) values (${id}, ${kind}, ${text}, ${T(b.why, 500)})`;
+      await sql`insert into suggestions (dish_id, kind, text, why, email) values (${id}, ${kind}, ${text}, ${T(b.why, 500)}, ${email})`;
       await count(sql, 'suggest');
       await suggestionWaiting(sql);
       return res.json({ ok: true });

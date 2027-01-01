@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { db, T, dishId } from '../lib/db.js';
 import { allow, tooMany } from '../lib/limit.js';
+import { suggestionUsed } from '../lib/mail.js';
 
 const hash = (p) => { const salt = randomBytes(16).toString('hex'); return `${salt}:${scryptSync(p, salt, 64).toString('hex')}`; };
 const check = (p, stored) => {
@@ -47,7 +48,7 @@ export default async function handler(req, res) {
         from dishes d left join photos p on p.dish_id = d.id
         where ${filter} = 'all' or (${filter} = 'hidden' and hidden) or (${filter} = 'reported' and reports > 0) or (${filter} = 'photos' and p.approved is false)
         order by case when ${filter} = 'reported' then reports else 0 end desc, d.created_at desc limit 200`;
-      const suggestions = req.query.filter === 'suggestions' ? await sql`select s.id, s.dish_id, s.kind, s.text, s.why, s.status, s.created_at, d.name, d.restaurant, d.verified,
+      const suggestions = req.query.filter === 'suggestions' ? await sql`select s.id, s.dish_id, s.kind, s.text, s.why, s.email, s.status, s.created_at, d.name, d.restaurant, d.verified,
         case when s.kind = 'lighter' then d.lighter else d.original end now
         from suggestions s join dishes d on d.id = s.dish_id order by (s.status = 'waiting') desc, s.created_at desc limit 100` : [];
       const [{ waiting }] = await sql`select count(*)::int waiting from photos where not approved`;
@@ -104,14 +105,16 @@ export default async function handler(req, res) {
     if (b.action === 'suggestion') {
       if (b.use) {
         // Swap the texts in one step: the suggestion goes live and the recipe it replaces is kept in its place.
-        const [r] = await sql`with s as (select id, dish_id, kind, text from suggestions where id = ${id}),
+        const [r] = await sql`with s as (select id, dish_id, kind, text, email from suggestions where id = ${id}),
             d as (select d.id, case when s.kind = 'lighter' then d.lighter else d.original end old from dishes d join s on s.dish_id = d.id),
             u as (update dishes set original = case when s.kind = 'original' then s.text else original end,
-              lighter = case when s.kind = 'lighter' then s.text else lighter end from s where dishes.id = s.dish_id returning dishes.id),
-            k as (update suggestions set text = d.old, why = null, status = 'replaced', created_at = now() from d where suggestions.id = ${id} and d.old is not null),
+              lighter = case when s.kind = 'lighter' then s.text else lighter end from s where dishes.id = s.dish_id returning dishes.id, dishes.name, dishes.restaurant, dishes.hidden),
+            k as (update suggestions set text = d.old, why = null, email = null, status = 'replaced', created_at = now() from d where suggestions.id = ${id} and d.old is not null),
             x as (delete from suggestions using d where suggestions.id = ${id} and d.old is null)
-          select id from u`;
+          select u.id, u.name, u.restaurant, u.hidden, s.kind, s.email from u, s`;
         if (!r) return res.status(404).json({ error: 'Not found' });
+        // The address is already cleared, so if the email fails, the admin is the only one who can still pass the news on.
+        if (r.email && !(await suggestionUsed(r))) return res.json({ ok: true, unsent: r.email });
       } else await sql`delete from suggestions where id = ${id}`;
       return res.json({ ok: true });
     }

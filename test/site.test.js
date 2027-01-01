@@ -154,8 +154,15 @@ test('nutrition is worked out from the recipe, or refused', () => {
   assert.equal(cal('1 T butter'), 100); assert.equal(cal('3 t butter'), 100);
   assert.equal(estimate('1 cup milk\n1 cup sugar').why, 'servings');
   assert.equal(estimate('Makes 24 cookies\n1 cup milk\n1 cup sugar').why, 'servings');
-  for (const x of ['1 cup almond flour', '1 can tomato soup', '2 oz salt pork', '1 cup clam juice', '1 cup unobtainium']) assert.equal(estimate(`Serves 2\n1 cup milk\n1 cup sugar\n${x}`).item, x);
+  for (const x of ['1 cup almond flour', '1 can lentil soup', '2 oz pork rinds', '1 cup celery juice', '1 packet ranch dressing mix', '1 cup unobtainium']) assert.equal(estimate(`Serves 2\n1 cup milk\n1 cup sugar\n${x}`).item, x);
   assert.equal(estimate('Serves 2\n1 lb cod\n1 cup flour\n4 cups oil for frying').frying, true);
+  // The longest food name wins, so these aren't read as butter, pasta, bread, spice or whole milk.
+  const food = (line) => estimate(`Serves 1\n${line}\n1 cup water\n1 cup water`);
+  assert.ok(cal('1/2 cup butter beans') < 100); assert.ok(cal('2 cups cooked spaghetti squash') < 100);
+  assert.ok(cal('2 bread and butter pickles') < 80); assert.ok(cal('1 cup chopped peppers') < 50);
+  assert.ok(cal('1 cup diet cola') < 20); assert.ok(cal('1 cup crushed corn flakes') > cal('1 cup corn flakes'));
+  assert.ok(food('1 can salmon').sodium > food('11 oz salmon').sodium * 3);
+  for (const x of ['1 can (10.75 oz) condensed tomato soup', '1/4 lb salt pork', '1/2 cup clam juice', '1 envelope onion soup mix', '12 sheets phyllo dough', '2 tbsp sherry vinegar', '4 rib eye steaks', '1 box (3 oz) strawberry Jell-O', '1/4 cup pimento-stuffed olives', '1 can root beer']) assert.ok(food(x).ok, x);
   assert.equal(estimate(null), null);
   for (const s of SEEDS) if (s.lighter) assert.ok(estimate(s.lighter).ok, s.key);
 });
@@ -190,6 +197,60 @@ test('suggested recipes wait for an admin, swap in, and can be put back', async 
   assert.equal((await call('/api/admin', { action: 'suggestion', id: s.id, use: true })).status, 404);
   for (let i = 0; i < 10; i++) await post({ action: 'suggest', id, kind: 'original', text: 'v' + i }, '7.0.0.2');
   assert.equal((await suggest()).status, 409);
+});
+
+test('the person who suggested a recipe is emailed once when it is used', async () => {
+  const id = await create({ name: 'Chowder', original: 'OLD' }, '8.0.0.1');
+  const suggest = (x) => post({ action: 'suggest', id, kind: 'original', text: 'NEW-TEXT', ...x }, '8.0.0.1');
+  assert.equal((await suggest({ email: 'not an email' })).status, 400);
+  assert.equal((await suggest({ email: 'Cook@Example.com' })).status, 200);
+  const mine = async () => (await call('/api/admin?filter=suggestions')).body.suggestions.find((s) => s.dish_id === id);
+  const s = await mine(), sent = () => mails.filter((m) => /To: cook@example\.com/.test(m));
+  assert.equal(s.email, 'cook@example.com');
+  assert.doesNotMatch(JSON.stringify((await call(`/api/dishes?id=${id}`)).body), /cook@/);
+  assert.equal(sent().length, 0);
+  assert.deepEqual((await call('/api/admin', { action: 'suggestion', id: s.id, use: true })).body, { ok: true });
+  assert.equal(sent().length, 1);
+  assert.match(sent()[0], /Your recipe for Chowder is on Lost Plates/);
+  assert.doesNotMatch(sent()[0], /NEW-TEXT/);
+  assert.deepEqual([(await mine()).status, (await mine()).email], ['replaced', null]);
+  await call('/api/admin', { action: 'suggestion', id: s.id, use: true }); // putting the old one back tells nobody
+  assert.equal(sent().length, 1);
+  // When the email can't go out, the admin is told whose it was.
+  await pg.query('delete from suggestions');
+  await suggest({ email: 'cook@example.com' });
+  const pass = process.env.SMTP_PASS; delete process.env.SMTP_PASS;
+  assert.equal((await call('/api/admin', { action: 'suggestion', id: (await mine()).id, use: true })).body.unsent, 'cook@example.com');
+  process.env.SMTP_PASS = pass;
+  assert.equal(sent().length, 1);
+});
+
+test('browse by state and restaurant', async () => {
+  const get = async (p) => { const r = await fetch(base + p, { redirect: 'manual' }); return { status: r.status, to: r.headers.get('location'), body: await r.text() }; };
+  for (const [name, restaurant, state] of [['Slaw', "Moe's <b>& Sons", 'TX'], ['Chili', 'The Moe’s <b>and Sons', 'Texas'], ['Poutine', 'Café Été', 'Québec']]) await create({ name, restaurant, state }, '9.0.0.1');
+  const gone = await create({ name: 'Hidden pie', restaurant: 'Ghost Diner', state: 'Utah' }, '9.0.0.1');
+  await call('/api/admin', { action: 'set', id: gone, hidden: true });
+  const states = (await get('/states')).body;
+  assert.match(states, /href="\/state\/texas"><b>Texas<\/b><span>2 dishes/);
+  assert.match(states, /href="\/state\/washington-dc"><b>Washington, DC/);
+  assert.doesNotMatch(states, /Utah/);
+  const tx = await get('/state/texas');
+  assert.match(tx.body, /<title>Lost dishes from Texas \| Lost Plates<\/title>/);
+  assert.match(tx.body, /rel="canonical" href="https:\/\/[^"]+\/state\/texas"/);
+  assert.match(tx.body, /Slaw[\s\S]*Chili|Chili[\s\S]*Slaw/);
+  assert.doesNotMatch(tx.body, /<b>& Sons/);
+  assert.deepEqual([(await get('/state/TX')).status, (await get('/state/TX')).to], [308, '/state/texas']);
+  assert.equal((await get('/state/qu%C3%A9bec')).to, '/state/quebec');
+  assert.match((await get('/state/quebec')).body, /Poutine/);
+  const moes = await get('/restaurant/moes-b-and-sons');
+  assert.match(moes.body, /Slaw/); assert.match(moes.body, /Chili/);
+  for (const p of ['/state/utah', '/restaurant/ghost-diner', '/restaurant/%E0%A4%A']) { const r = await get(p); assert.equal(r.status, 404, p); assert.match(r.body, /noindex/); }
+  assert.match((await get('/restaurants')).body, /href="\/restaurant\/brown-derby"><b>The Brown Derby/);
+  const map = (await get('/sitemap.xml')).body;
+  for (const p of ['/states<', '/state/texas<', '/restaurant/cafe-ete<']) assert.ok(map.includes(p), p);
+  assert.ok(!map.includes('ghost-diner'));
+  assert.match((await get('/dish/1')).body, /href="\/restaurant\/howard-johnsons">[\s\S]*href="\/state\/massachusetts"/);
+  assert.equal((await call('/api/dishes?id=1')).body.links.state, '/state/massachusetts');
 });
 
 test('sign-in attempts are limited', async () => {

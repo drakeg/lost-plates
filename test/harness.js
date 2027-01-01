@@ -20,13 +20,16 @@ neonConfig.fetchFunction = async (_url, { body }) => {
 
 const load = async (n) => (await import(`../api/${n}.js`));
 export async function serve(port = 0) {
-  const api = { dishes: await load('dishes'), admin: await load('admin'), page: await load('page'), photo: await load('photo'), unsubscribe: await load('unsubscribe'), sitemap: await load('sitemap'), og: await load('og') };
+  // The same rewrites Vercel uses, so the tests cover them too.
+  const rewrites = JSON.parse(readFileSync('vercel.json', 'utf8')).rewrites.map((r) => ({ re: new RegExp(`^${r.source.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), to: r.destination }));
+  const api = { browse: await load('browse'), dishes: await load('dishes'), admin: await load('admin'), page: await load('page'), photo: await load('photo'), unsubscribe: await load('unsubscribe'), sitemap: await load('sitemap'), og: await load('og') };
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://localhost');
-    let name = url.pathname.match(/^\/api\/(\w+)$/)?.[1];
-    const dish = url.pathname.match(/^\/dish\/([^/]+)$/);
-    if (dish) { name = 'page'; url.searchParams.set('id', dish[1]); }
-    if (url.pathname === '/sitemap.xml') name = 'sitemap';
+    let url = new URL(req.url, 'http://localhost');
+    for (const { re, to } of rewrites) {
+      const m = url.pathname.match(re);
+      if (m) { url = new URL(to.replace(/:(\w+)/g, (_, k) => m.groups[k]), url); break; }
+    }
+    const name = url.pathname.match(/^\/api\/(\w+)$/)?.[1];
     if (!api[name]) {
       const file = { '/': 'index.html', '/admin.html': 'admin.html' }[url.pathname];
       res.statusCode = file ? 200 : 404;
