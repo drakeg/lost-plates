@@ -246,6 +246,7 @@ test('browse by state and restaurant', async () => {
   assert.match(moes.body, /Slaw/); assert.match(moes.body, /Chili/);
   for (const p of ['/state/utah', '/restaurant/ghost-diner', '/restaurant/%E0%A4%A']) { const r = await get(p); assert.equal(r.status, 404, p); assert.match(r.body, /noindex/); }
   assert.match((await get('/restaurants')).body, /href="\/restaurant\/brown-derby"><b>The Brown Derby/);
+  assert.match((await get('/restaurants')).body, /<span>Washington, DC · 1 dish/);
   const map = (await get('/sitemap.xml')).body;
   for (const p of ['/states<', '/state/texas<', '/restaurant/cafe-ete<']) assert.ok(map.includes(p), p);
   assert.ok(!map.includes('ghost-diner'));

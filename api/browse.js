@@ -1,6 +1,6 @@
 // Browse pages: /states, /state/:slug, /restaurants and /restaurant/:slug. Rendered here in full; the page script leaves them alone.
 import { db, esc } from '../lib/db.js';
-import { groups, link, stateOf, KINDS } from '../lib/places.js';
+import { groups, link, placeOf, KINDS } from '../lib/places.js';
 import { fill, page, noindex } from '../lib/shell.js';
 
 const LIMIT = 200; // dishes on one page
@@ -10,7 +10,7 @@ const top = (on) => `<p class="crumbs"><a href="/">All dishes</a>${Object.entrie
 const wrap = (kind, title, rest) => `<div class="browse">${top(kind)}<h1>${esc(title)}</h1>${rest}</div>`;
 
 const card = (d, kind) => {
-  const place = [d.town, d.state && stateOf(d.state)?.name].filter(Boolean).join(', ');
+  const place = placeOf(d.town, d.state);
   const tag = (on, t, c = '') => (on ? `<span class="tag${c}">${t}</span>` : '');
   return `<a class="card" href="/dish/${d.id}">${d.photo ? `<img src="/api/photo?id=${d.id}&amp;s=card&amp;v=${d.photo}" alt="" loading="lazy" width="560" height="320">` : ''}<h2>${esc(d.name)}</h2><p>${esc([kind === 'state' ? d.restaurant : '', kind === 'state' ? d.town : place].filter(Boolean).join(' · '))}</p><div class="tags">${tag(d.verified, 'Verified', ' r')}${tag(true, d.has_o ? 'Original recipe' : 'Recipe needed')}${tag(d.has_l, 'Lighter version')}</div><div class="miss">${d.misses} ${d.misses === 1 ? 'person misses' : 'people miss'} this</div></a>`;
 };
